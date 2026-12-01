@@ -27,7 +27,7 @@
               ]
             );
           };
-          vendorHash = "sha256-MJctrVwsN9JqsHaukTsQsPcRN39gMz5p9Fm8iQXPTO8=";
+          vendorHash = "sha256-dZKJyFcdwtaR5gLJ4sTsM/nSbrdjo0LhWkq//dVcFKU=";
           nativeCheckInputs = [ pkgs.git ];
           # Version is embedded from package.json at compile time (see version.go),
           # so no -X ldflag is needed to set it.

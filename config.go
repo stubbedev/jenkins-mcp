@@ -240,9 +240,12 @@ func loadDotEnv(path string) error {
 		return fmt.Errorf("reading env file: %w", err)
 	}
 	defer f.Close()
-	entries, err := parseDotEnv(path, f)
+	entries, redefined, err := parseDotEnv(path, f)
 	if err != nil {
 		return err
+	}
+	for _, r := range redefined {
+		logErr("[jenkins-mcp] " + r)
 	}
 	for _, e := range entries {
 		if _, set := os.LookupEnv(e.key); set {
@@ -255,9 +258,11 @@ func loadDotEnv(path string) error {
 	return nil
 }
 
-func parseDotEnv(name string, r io.Reader) ([]envEntry, error) {
+func parseDotEnv(name string, r io.Reader) ([]envEntry, []string, error) {
 	var entries []envEntry
-	seen := map[string]int{}
+	var redefined []string
+	type definition struct{ line, index int }
+	seen := map[string]definition{}
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
@@ -266,26 +271,29 @@ func parseDotEnv(name string, r io.Reader) ([]envEntry, error) {
 		}
 		key, val, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
 		if !ok {
-			return nil, fmt.Errorf("%s:%d: expected KEY=value, got %q", name, n, line)
+			return nil, nil, fmt.Errorf("%s:%d: expected KEY=value, got %q", name, n, line)
 		}
 		key = strings.TrimSpace(key)
 		if !dotEnvKey.MatchString(key) {
-			return nil, fmt.Errorf("%s:%d: invalid variable name %q", name, n, key)
+			return nil, nil, fmt.Errorf("%s:%d: invalid variable name %q", name, n, key)
 		}
-		if first, dup := seen[key]; dup {
-			return nil, fmt.Errorf("%s:%d: %s is already set on line %d", name, n, key, first)
-		}
-		seen[key] = n
 		value, err := unquoteDotEnvValue(strings.TrimSpace(val))
 		if err != nil {
-			return nil, fmt.Errorf("%s:%d: %s: %w", name, n, key, err)
+			return nil, nil, fmt.Errorf("%s:%d: %s: %w", name, n, key, err)
 		}
+		if prev, dup := seen[key]; dup {
+			redefined = append(redefined, fmt.Sprintf("%s:%d: %s is already set on line %d; using this later value", name, n, key, prev.line))
+			entries[prev.index].value = value
+			seen[key] = definition{line: n, index: prev.index}
+			continue
+		}
+		seen[key] = definition{line: n, index: len(entries)}
 		entries = append(entries, envEntry{key: key, value: value})
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", name, err)
+		return nil, nil, fmt.Errorf("reading %s: %w", name, err)
 	}
-	return entries, nil
+	return entries, redefined, nil
 }
 
 func unquoteDotEnvValue(v string) (string, error) {

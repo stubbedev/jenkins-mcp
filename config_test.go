@@ -185,24 +185,31 @@ JENKINS_TOKEN=dt
 }
 
 func TestParseDotEnv(t *testing.T) {
-	got, err := parseDotEnv("x.env", strings.NewReader("# comment\n\nA=1\nexport B = two words \nC=\"quoted # not a comment\"  # trailing\nD='single'\nE=\nF=a=b\nG=tok   # optional\nH=a#b\n"))
+	got, redefined, err := parseDotEnv("x.env", strings.NewReader("# comment\n\nA=1\nexport B = two words \nC=\"quoted # not a comment\"  # trailing\nD='single'\nE=\nF=a=b\nG=tok   # optional\nH=a#b\nA=2\nB=x\nA=3\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []envEntry{{"A", "1"}, {"B", "two words"}, {"C", "quoted # not a comment"}, {"D", "single"}, {"E", ""}, {"F", "a=b"}, {"G", "tok"}, {"H", "a#b"}}
+	want := []envEntry{{"A", "3"}, {"B", "x"}, {"C", "quoted # not a comment"}, {"D", "single"}, {"E", ""}, {"F", "a=b"}, {"G", "tok"}, {"H", "a#b"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("parseDotEnv = %+v, want %+v", got, want)
+	}
+	wantRedefined := []string{
+		"x.env:11: A is already set on line 3; using this later value",
+		"x.env:12: B is already set on line 4; using this later value",
+		"x.env:13: A is already set on line 11; using this later value",
+	}
+	if !slices.Equal(redefined, wantRedefined) {
+		t.Errorf("parseDotEnv redefined = %q, want %q", redefined, wantRedefined)
 	}
 
 	for body, wantErr := range map[string]string{
 		"A=1\nJENKINS_TOKEN\n": `x.env:2: expected KEY=value, got "JENKINS_TOKEN"`,
 		"1A=x\n":               `x.env:1: invalid variable name "1A"`,
-		"A=1\n\nA=2\n":         "x.env:3: A is already set on line 1",
 		"A=\"open\n":           `x.env:1: A: unterminated " quote`,
 		"A='mixed\"\n":         "x.env:1: A: unterminated ' quote",
 		"=value\n":             `x.env:1: invalid variable name ""`,
 	} {
-		if _, err := parseDotEnv("x.env", strings.NewReader(body)); err == nil || !strings.Contains(err.Error(), wantErr) {
+		if _, _, err := parseDotEnv("x.env", strings.NewReader(body)); err == nil || !strings.Contains(err.Error(), wantErr) {
 			t.Errorf("parseDotEnv(%q): want error containing %q, got %v", body, wantErr, err)
 		}
 	}
